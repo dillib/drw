@@ -1,0 +1,21 @@
+[
+  {
+    "id": "6fcc9901-1569-4cfd-9e8f-585e75350b0e",
+    "employee_id": "DRW-1001",
+    "name": "Test Analyst",
+    "role": "Research Analyst",
+    "department": "Claims",
+    "manager": "Manager A",
+    "status": "active",
+    "base_permissions": [
+      "browser",
+      "document_read",
+      "email_read"
+    ],
+    "computer_id": "vm-drw-1001",
+    "computer_status": "ready",
+    "created_at": "2026-12-02 21:46:54.118282",
+    "memory_summary": "",
+    "total_tasks_completed": 0
+  }
+]

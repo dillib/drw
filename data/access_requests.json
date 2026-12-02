@@ -1,0 +1,14 @@
+[
+  {
+    "id": "b6cefcc6-e7b3-401d-8f6e-b741b6a3b2c3",
+    "drw_id": "6fcc9901-1569-4cfd-9e8f-585e75350b0e",
+    "employee_id": "DRW-1001",
+    "requested_permission": "email_send",
+    "reason": "Required to complete task: Research latest regulatory updates",
+    "context": "Research latest regulatory updates",
+    "status": "pending",
+    "created_at": "2026-12-02 21:47:00.426026",
+    "reviewed_at": null,
+    "reviewed_by": null
+  }
+]

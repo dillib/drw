@@ -1,0 +1,6 @@
+streamlit>=1.39.0
+pydantic>=2.0
+python-dotenv>=1.0
+httpx>=0.27
+openai>=1.40  # for OpenAI-compatible Grok API
+tenacity>=8.0

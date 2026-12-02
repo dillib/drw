@@ -1,0 +1,26 @@
+[
+  {
+    "id": "64f2113f-2400-41de-88cb-9ba30305f756",
+    "drw_id": "6fcc9901-1569-4cfd-9e8f-585e75350b0e",
+    "employee_id": "DRW-1001",
+    "action": "task_started",
+    "details": "Started task: Research latest regulatory updates",
+    "timestamp": "2026-12-02 21:47:00.083219"
+  },
+  {
+    "id": "34401b41-00d6-4c33-89db-f1f70f259d90",
+    "drw_id": "6fcc9901-1569-4cfd-9e8f-585e75350b0e",
+    "employee_id": "DRW-1001",
+    "action": "access_request_created",
+    "details": "Requested email_send: Required to complete task: Research latest regulatory updates",
+    "timestamp": "2026-12-02 21:47:00.626924"
+  },
+  {
+    "id": "0d4ecacd-5248-4bf1-9278-21ecb7eda880",
+    "drw_id": "6fcc9901-1569-4cfd-9e8f-585e75350b0e",
+    "employee_id": "DRW-1001",
+    "action": "task_paused_for_permission",
+    "details": "Requested email_send",
+    "timestamp": "2026-12-02 21:47:01.066232"
+  }
+]
