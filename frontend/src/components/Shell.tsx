@@ -68,11 +68,17 @@ export function Shell(props: { children?: JSX.Element }) {
   const [stats] = createResource<Stats | null, number>(version, () =>
     api.stats().catch(() => null),
   );
+  let boundaryReset: (() => void) | undefined;
 
   createEffect(() => {
     location.pathname;
     setMobileNav(false);
     window.scrollTo({ top: 0 });
+    if (boundaryReset) {
+      const reset = boundaryReset;
+      boundaryReset = undefined;
+      reset();
+    }
   });
 
   onMount(async () => {
@@ -250,22 +256,25 @@ export function Shell(props: { children?: JSX.Element }) {
 
         <main class="page">
           <ErrorBoundary
-            fallback={(error, reset) => (
-              <div class="panel">
-                <div class="empty" style={{ padding: "64px 20px" }}>
-                  <span class="empty-icon">!</span>
-                  <span class="font-medium text-[var(--text-dim)]">
-                    Something went wrong in this view.
-                  </span>
-                  <span class="mono muted" style={{ "font-size": "10.5px" }}>
-                    {String(error?.message ?? error)}
-                  </span>
-                  <button type="button" class="btn btn-sm" onClick={() => reset()}>
-                    Try again
-                  </button>
+            fallback={(error, reset) => {
+              boundaryReset = reset;
+              return (
+                <div class="panel">
+                  <div class="empty" style={{ padding: "64px 20px" }}>
+                    <span class="empty-icon">!</span>
+                    <span class="font-medium text-[var(--text-dim)]">
+                      Something went wrong in this view.
+                    </span>
+                    <span class="mono muted" style={{ "font-size": "10.5px" }}>
+                      {String(error?.message ?? error)}
+                    </span>
+                    <button type="button" class="btn btn-sm" onClick={() => reset()}>
+                      Try again
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            }}
           >
             {props.children}
           </ErrorBoundary>

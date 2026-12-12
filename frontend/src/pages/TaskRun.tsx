@@ -53,6 +53,10 @@ export function TaskRunPage() {
   let retries = 0;
 
   const connect = (taskId: string) => {
+    if (retryTimer) {
+      window.clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
     source?.close();
     const stream = new EventSource(`/api/tasks/${taskId}/events`);
     source = stream;
@@ -77,7 +81,10 @@ export function TaskRunPage() {
       const delay = Math.min(1500 * 1.6 ** retries, 15000);
       retries += 1;
       if (retryTimer) window.clearTimeout(retryTimer);
-      retryTimer = window.setTimeout(() => connect(taskId), delay);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = undefined;
+        connect(taskId);
+      }, delay);
     };
   };
 
