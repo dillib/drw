@@ -33,12 +33,15 @@ def list_tasks(
     limit: int = 80,
     session: Session = Depends(get_session),
 ):
-    tasks = session.exec(select(Task).order_by(Task.created_at.desc()).limit(limit)).all()
+    query = select(Task)
     if status:
-        statuses = {value for value in status.split(",") if value}
-        tasks = [task for task in tasks if task.status in statuses]
+        statuses = [value for value in status.split(",") if value]
+        query = query.where(Task.status.in_(statuses))
     if drw_id:
-        tasks = [task for task in tasks if task.drw_id == drw_id]
+        query = query.where(Task.drw_id == drw_id)
+    tasks = session.exec(
+        query.order_by(Task.created_at.desc()).limit(limit)
+    ).all()
     workers = _workers(session)
     return [task_out(task, workers.get(task.drw_id)) for task in tasks]
 

@@ -9,6 +9,7 @@ from .config import FRONTEND_DIST, SEED_DEMO
 from .db import init_db, session_scope
 from .routers import access, activity, drws, meta, overview, tasks
 from .seed import seed
+from .services.recovery import recover_interrupted
 
 APP_VERSION = "1.0.0"
 
@@ -19,6 +20,8 @@ async def lifespan(_: FastAPI):
     if SEED_DEMO:
         with session_scope() as session:
             seed(session)
+    with session_scope() as session:
+        recover_interrupted(session)
     yield
 
 
@@ -50,12 +53,15 @@ if (FRONTEND_DIST / "index.html").exists():
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
+    dist_root = FRONTEND_DIST.resolve()
+
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        candidate = FRONTEND_DIST / path
-        if path and candidate.is_file():
+        candidate = (dist_root / path).resolve()
+        contained = candidate == dist_root or candidate.is_relative_to(dist_root)
+        if path and contained and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST / "index.html")
+        return FileResponse(dist_root / "index.html")
 
 else:
 

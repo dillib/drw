@@ -129,3 +129,81 @@ def test_permission_revoke_and_pause():
             },
         )
         assert blocked.status_code == 409
+
+
+def test_spa_fallback_never_escapes_the_build_directory():
+    with TestClient(app) as client:
+        response = client.get("/..%2F..%2F..%2Fbackend%2Fapp%2Fconfig.py")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
+        assert "doctype html" in response.text.lower()
+
+
+def test_recovery_fails_interrupted_runs_and_finishes_provisioning():
+    from app.db import session_scope
+    from app.models import DRW, Task
+    from app.services.recovery import recover_interrupted
+    from app.timeutil import utcnow
+
+    with session_scope() as session:
+        worker = DRW(
+            employee_id="DRW-9901",
+            name="Recovered Worker",
+            role="Analyst",
+            department="Claims",
+            permissions=["browser"],
+            computer_id="vm-drw-9901",
+            computer_status="provisioning",
+        )
+        session.add(worker)
+        session.flush()
+        task = Task(
+            drw_id=worker.id,
+            title="Interrupted run",
+            description="Was running when the server restarted.",
+            status="running",
+            started_at=utcnow(),
+        )
+        session.add(task)
+        session.flush()
+        worker_id, task_id = worker.id, task.id
+
+    with session_scope() as session:
+        assert recover_interrupted(session) >= 1
+
+    with session_scope() as session:
+        failed = session.get(Task, task_id)
+        recovered_worker = session.get(DRW, worker_id)
+        assert failed.status == "failed"
+        assert "restart" in (failed.result or "")
+        assert recovered_worker.computer_status == "ready"
+
+
+def test_activity_filter_applies_before_the_limit():
+    from app.db import session_scope
+    from app.models import ActivityLog
+    from app.timeutil import utcnow
+
+    marker = "audit-marker-entry"
+    with session_scope() as session:
+        session.add(
+            ActivityLog(
+                kind="status",
+                action=marker,
+                details="older than ninety newer task events",
+                timestamp=utcnow(),
+            )
+        )
+        for index in range(90):
+            session.add(
+                ActivityLog(
+                    kind="task",
+                    action=f"Task completed {index}",
+                    details="noise",
+                    timestamp=utcnow(),
+                )
+            )
+
+    with TestClient(app) as client:
+        entries = client.get("/api/activity?kind=status").json()
+        assert any(entry["action"] == marker for entry in entries)

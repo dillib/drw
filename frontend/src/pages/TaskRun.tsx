@@ -46,7 +46,48 @@ export function TaskRunPage() {
   const [live, setLive] = createSignal<LiveState | null>(null);
   const [copied, setCopied] = createSignal(false);
   let source: EventSource | undefined;
+  let retryTimer: number | undefined;
   let connectedKey = "";
+  let retries = 0;
+
+  const connect = (taskId: string) => {
+    source?.close();
+    const stream = new EventSource(`/api/tasks/${taskId}/events`);
+    source = stream;
+    stream.addEventListener("update", (event) => {
+      try {
+        const payload = JSON.parse((event as MessageEvent).data) as LiveState;
+        const previous = live()?.status;
+        retries = 0;
+        setLive(payload);
+        if (
+          payload.status === "awaiting_access" &&
+          previous !== "awaiting_access"
+        ) {
+          window.setTimeout(() => refetch(), 350);
+        }
+        if (["completed", "failed"].includes(payload.status)) {
+          stream.close();
+          window.setTimeout(() => {
+            refresh();
+            refetch();
+          }, 350);
+        }
+      } catch {
+        /* ignore malformed frame */
+      }
+    });
+    stream.onerror = () => {
+      stream.close();
+      if (retries >= 20) return;
+      retries += 1;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(() => {
+        refetch();
+        connect(taskId);
+      }, 1500);
+    };
+  };
 
   createEffect(() => {
     const current = task();
@@ -60,29 +101,13 @@ export function TaskRunPage() {
       setLive(null);
       return;
     }
-
-    source?.close();
-    const stream = new EventSource(`/api/tasks/${current.id}/events`);
-    source = stream;
-    stream.addEventListener("update", (event) => {
-      try {
-        const payload = JSON.parse((event as MessageEvent).data) as LiveState;
-        setLive(payload);
-        if (["completed", "failed"].includes(payload.status)) {
-          stream.close();
-          window.setTimeout(() => {
-            refresh();
-            refetch();
-          }, 350);
-        }
-      } catch {
-        /* ignore malformed frame */
-      }
-    });
-    stream.onerror = () => stream.close();
+    connect(current.id);
   });
 
-  onCleanup(() => source?.close());
+  onCleanup(() => {
+    source?.close();
+    if (retryTimer) window.clearTimeout(retryTimer);
+  });
 
   const status = () => live()?.status ?? task()?.status ?? "queued";
   const steps = () => live()?.steps ?? task()?.steps ?? [];
@@ -101,8 +126,10 @@ export function TaskRunPage() {
     }
   };
 
-  const pendingRequest = () =>
-    (task()?.access_request as AccessRequest | undefined) ?? null;
+  const pendingRequest = () => {
+    const request = task()?.access_request as AccessRequest | null | undefined;
+    return request && request.status === "pending" ? request : null;
+  };
 
   return (
     <Show

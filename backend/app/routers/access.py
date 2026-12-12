@@ -22,12 +22,13 @@ def list_requests(
     limit: int = 60,
     session: Session = Depends(get_session),
 ):
-    requests = session.exec(
-        select(AccessRequest).order_by(AccessRequest.created_at.desc()).limit(limit)
-    ).all()
+    query = select(AccessRequest)
     if status:
-        statuses = {value for value in status.split(",") if value}
-        requests = [req for req in requests if req.status in statuses]
+        statuses = [value for value in status.split(",") if value]
+        query = query.where(AccessRequest.status.in_(statuses))
+    requests = session.exec(
+        query.order_by(AccessRequest.created_at.desc()).limit(limit)
+    ).all()
     workers = {drw.id: drw for drw in session.exec(select(DRW)).all()}
     return [request_out(req, workers.get(req.drw_id)) for req in requests]
 

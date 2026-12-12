@@ -17,12 +17,14 @@ def list_activity(
     limit: int = 80,
     session: Session = Depends(get_session),
 ):
-    query = select(ActivityLog).order_by(ActivityLog.timestamp.desc()).limit(min(limit, 300))
-    entries = session.exec(query).all()
+    query = select(ActivityLog)
     if kind:
-        kinds = {value for value in kind.split(",") if value}
-        entries = [entry for entry in entries if entry.kind in kinds]
+        kinds = [value for value in kind.split(",") if value]
+        query = query.where(ActivityLog.kind.in_(kinds))
     if drw_id:
-        entries = [entry for entry in entries if entry.drw_id == drw_id]
+        query = query.where(ActivityLog.drw_id == drw_id)
+    entries = session.exec(
+        query.order_by(ActivityLog.timestamp.desc()).limit(min(limit, 300))
+    ).all()
     workers = {drw.id: drw for drw in session.exec(select(DRW)).all()}
     return [activity_out(entry, workers.get(entry.drw_id)) for entry in entries]

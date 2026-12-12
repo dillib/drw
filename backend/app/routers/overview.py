@@ -8,7 +8,7 @@ from ..deps import get_session
 from ..models import AccessRequest, ActivityLog, DRW, Task
 from ..seed import reset as reset_demo
 from ..serializers import activity_out, drw_out, iso, request_out, task_out
-from ..timeutil import utcnow
+from ..timeutil import as_naive_utc, utcnow
 
 router = APIRouter(prefix="/api", tags=["overview"])
 
@@ -62,12 +62,14 @@ def overview(session: Session = Depends(get_session)):
         for key, value in counts.items()
     ]
 
-    week_ago = now - timedelta(days=7)
-    last_week = [t for t in completed if t.completed_at >= week_ago]
+    week_ago = as_naive_utc(now - timedelta(days=7))
+    prior_week_start = week_ago - timedelta(days=7)
+    stamps = {task.id: as_naive_utc(task.completed_at) for task in completed}
+    last_week = [t for t in completed if stamps[t.id] >= week_ago]
     prior_week = [
         t
         for t in completed
-        if week_ago - timedelta(days=7) <= t.completed_at < week_ago
+        if prior_week_start <= stamps[t.id] < week_ago
     ]
     if prior_week:
         delta = round((len(last_week) - len(prior_week)) / len(prior_week) * 100)
@@ -75,7 +77,9 @@ def overview(session: Session = Depends(get_session)):
         delta = 100 if last_week else 0
 
     durations = [
-        (task.completed_at - task.started_at).total_seconds()
+        (
+            as_naive_utc(task.completed_at) - as_naive_utc(task.started_at)
+        ).total_seconds()
         for task in completed
         if task.started_at
     ]

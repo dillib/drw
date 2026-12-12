@@ -383,9 +383,32 @@ def _execute(task_id: str) -> None:
         )
         existing = {step.get("stage") for step in (task.steps or [])}
 
-    steps = [step for step in plan_steps(drw, task, resumed=resumed) if step["stage"] not in existing]
+    steps = [
+        step
+        for step in plan_steps(drw, task, resumed=resumed)
+        if step["status"] == "needs_permission" or step["stage"] not in existing
+    ]
     if not steps:
-        _finish(task_id, drw.id, None)
+        with session_scope() as session:
+            task = session.get(Task, task_id)
+            drw = session.get(DRW, drw.id)
+            if task and task.status not in ("completed", "failed"):
+                task.status = "failed"
+                task.result = (
+                    "The run could not continue: a required capability is still missing, "
+                    "so nothing was delivered."
+                )
+                task.completed_at = utcnow()
+                session.add(task)
+                if drw:
+                    activity.log(
+                        session,
+                        drw,
+                        "task",
+                        "Task stopped",
+                        f"{task.title} · missing capability",
+                        task_id=task.id,
+                    )
         return
 
     for step in steps:
