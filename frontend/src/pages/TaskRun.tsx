@@ -1,0 +1,294 @@
+import { A, useParams } from "@solidjs/router";
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Clock,
+  Copy,
+  ListChecks,
+  LoaderCircle,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-solid";
+import {
+  createEffect,
+  createResource,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js";
+
+import { Avatar } from "../components/Avatar";
+import { Panel } from "../components/Layout";
+import { RequestCard } from "../components/RequestCard";
+import { StatusPill } from "../components/StatusPill";
+import { StepTimeline } from "../components/StepTimeline";
+import { api } from "../lib/api";
+import { clockTime, dateTime, duration, elapsed, relativeTime } from "../lib/format";
+import { Markdown } from "../lib/markdown";
+import { refresh, setTaskDraft, setTaskOpen, toast, version } from "../lib/store";
+import type { AccessRequest, Step, Task } from "../lib/types";
+
+interface LiveState {
+  status: string;
+  steps: Step[];
+  result: string | null;
+}
+
+export function TaskRunPage() {
+  const params = useParams();
+  const [task, { refetch }] = createResource<Task, string>(
+    () => `${params.id}:${version()}`,
+    () => api.task(params.id ?? ""),
+  );
+
+  const [live, setLive] = createSignal<LiveState | null>(null);
+  const [copied, setCopied] = createSignal(false);
+  let source: EventSource | undefined;
+  let connectedKey = "";
+
+  createEffect(() => {
+    const current = task();
+    const key = `${current?.id ?? ""}:${current?.status ?? ""}`;
+    if (!current || key === connectedKey) return;
+    connectedKey = key;
+
+    if (!["queued", "running", "awaiting_access"].includes(current.status)) {
+      source?.close();
+      source = undefined;
+      setLive(null);
+      return;
+    }
+
+    source?.close();
+    const stream = new EventSource(`/api/tasks/${current.id}/events`);
+    source = stream;
+    stream.addEventListener("update", (event) => {
+      try {
+        const payload = JSON.parse((event as MessageEvent).data) as LiveState;
+        setLive(payload);
+        if (["completed", "failed"].includes(payload.status)) {
+          stream.close();
+          window.setTimeout(() => {
+            refresh();
+            refetch();
+          }, 350);
+        }
+      } catch {
+        /* ignore malformed frame */
+      }
+    });
+    stream.onerror = () => stream.close();
+  });
+
+  onCleanup(() => source?.close());
+
+  const status = () => live()?.status ?? task()?.status ?? "queued";
+  const steps = () => live()?.steps ?? task()?.steps ?? [];
+  const result = () => live()?.result ?? task()?.result ?? null;
+  const running = () => ["queued", "running"].includes(status());
+
+  const copyResult = async () => {
+    if (!result()) return;
+    try {
+      await navigator.clipboard.writeText(result()!);
+      setCopied(true);
+      toast("Deliverable copied");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast("Copy failed", "Select the text manually", "danger");
+    }
+  };
+
+  const pendingRequest = () =>
+    (task()?.access_request as AccessRequest | undefined) ?? null;
+
+  return (
+    <Show
+      when={task()}
+      fallback={
+        <div class="panel">
+          <div class="empty" style={{ padding: "70px 20px" }}>
+            <Show
+              when={task.error}
+              fallback={
+                <>
+                  <LoaderCircle size={17} class="animate-spin" />
+                  <span>Loading run…</span>
+                </>
+              }
+            >
+              <span class="empty-icon"><ListChecks size={17} /></span>
+              <span>This run could not be found.</span>
+              <A href="/tasks" class="btn btn-sm">Back to tasks</A>
+            </Show>
+          </div>
+        </div>
+      }
+    >
+      <div style={{ display: "flex", "flex-direction": "column", gap: "18px" }}>
+        <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
+          <A href="/tasks" class="panel-link" style={{ "margin-left": "-8px" }}>
+            <ArrowLeft size={13} /> Tasks
+          </A>
+          <ChevronRight size={12} style={{ color: "var(--muted)" }} />
+          <span class="mono muted" style={{ "font-size": "11px" }}>
+            {task()!.id}
+          </span>
+        </div>
+
+        <div class="panel reveal" style={{ padding: "20px 22px" }}>
+          <div style={{ display: "flex", gap: "16px", "flex-wrap": "wrap", "align-items": "flex-start" }}>
+            <div style={{ "min-width": 0, flex: 1 }}>
+              <div style={{ display: "flex", "align-items": "center", gap: "9px", "flex-wrap": "wrap" }}>
+                <StatusPill status={status()} />
+                <Show when={running()}>
+                  <span class="chip chip-xs" style={{ color: "#cfe9ff", "border-color": "rgba(99,184,255,.26)" }}>
+                    <span class="live-dot" style={{ width: "5px", height: "5px", background: "var(--sky)" }} /> live
+                  </span>
+                </Show>
+                <span class="muted" style={{ "font-size": "11px" }}>
+                  created {relativeTime(task()!.created_at)}
+                </span>
+              </div>
+              <h1 style={{ "font-size": "23px", "letter-spacing": "-0.03em", "margin-top": "9px" }}>
+                {task()!.title}
+              </h1>
+              <p class="dim" style={{ "font-size": "12.5px", "margin-top": "6px", "max-width": "760px" }}>
+                {task()!.description}
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: "8px", "flex-wrap": "wrap" }}>
+              <Show when={task()!.worker}>
+                <A href={`/workforce/${task()!.worker!.id}`} class="btn">
+                  <Avatar name={task()!.worker!.name} size="sm" />
+                  <span>{task()!.worker!.name}</span>
+                  <ChevronRight size={12} />
+                </A>
+              </Show>
+              <button
+                type="button"
+                class="btn"
+                onClick={() => {
+                  setTaskDraft({
+                    title: task()!.title,
+                    description: task()!.description,
+                  });
+                  setTaskOpen(task()!.worker?.id ?? "");
+                }}
+              >
+                <Sparkles size={13} /> Re-run
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+          <Panel
+            title="Run timeline"
+            icon={<ListChecks size={14} />}
+            subtitle={`${steps().length} steps · every action is recorded`}
+            action={
+              <Show when={running()}>
+                <span class="chip chip-xs">
+                  <LoaderCircle size={10} class="animate-spin" /> working
+                </span>
+              </Show>
+            }
+          >
+            <Show
+              when={steps().length}
+              fallback={
+                <div class="empty">
+                  <LoaderCircle size={16} class="animate-spin" />
+                  <span>The worker is picking up the task…</span>
+                </div>
+              }
+            >
+              <StepTimeline steps={steps()} running={running() && status() === "running"} />
+            </Show>
+
+            <Show when={status() === "awaiting_access"}>
+              <div class="banner banner-warn" style={{ "margin-top": "16px" }}>
+                <ShieldAlert size={15} />
+                <span>
+                  The worker stopped at the boundary of its access. Approve the request on the
+                  right to let it continue — the run resumes from this step.
+                </span>
+              </div>
+            </Show>
+          </Panel>
+
+          <div style={{ display: "flex", "flex-direction": "column", gap: "16px" }}>
+            <Show when={status() === "awaiting_access" && pendingRequest()}>
+              <div
+                class="panel reveal"
+                style={{ "border-color": "rgba(255,197,97,.28)", background: "linear-gradient(180deg, rgba(255,197,97,.07), rgba(255,255,255,.015))" }}
+              >
+                <div class="panel-head">
+                  <h2 class="panel-title" style={{ color: "#ffe2ab" }}>
+                    <ShieldAlert size={14} /> Waiting on your decision
+                  </h2>
+                </div>
+                <div class="panel-body">
+                  <RequestCard request={pendingRequest()!} onDecided={() => refetch()} />
+                </div>
+              </div>
+            </Show>
+
+            <Panel
+              title="Deliverable"
+              icon={<Check size={14} />}
+              action={
+                <Show when={result()}>
+                  <button type="button" class="panel-link" onClick={copyResult}>
+                    {copied() ? <Check size={12} /> : <Copy size={12} />}
+                    {copied() ? "Copied" : "Copy"}
+                  </button>
+                </Show>
+              }
+            >
+              <Show
+                when={result()}
+                fallback={
+                  <div class="empty" style={{ padding: "28px 12px" }}>
+                    <LoaderCircle size={16} class={running() ? "animate-spin" : ""} />
+                    <span>
+                      {status() === "awaiting_access"
+                        ? "A draft is held until access is granted."
+                        : "The deliverable appears here when the run finishes."}
+                    </span>
+                  </div>
+                }
+              >
+                <Markdown text={result()!} />
+              </Show>
+            </Panel>
+
+            <Panel title="Run details" icon={<Clock size={14} />}>
+              <dl class="kv">
+                <dt>Worker</dt>
+                <dd>{task()!.worker?.name ?? "—"}</dd>
+                <dt>Employee</dt>
+                <dd class="mono">{task()!.worker?.employee_id ?? "—"}</dd>
+                <dt>Status</dt>
+                <dd>{status().replace(/_/g, " ")}</dd>
+                <dt>Started</dt>
+                <dd>{task()!.started_at ? clockTime(task()!.started_at) : "—"}</dd>
+                <Show when={task()!.completed_at}>
+                  <dt>Finished</dt>
+                  <dd>{dateTime(task()!.completed_at)}</dd>
+                </Show>
+                <dt>Elapsed</dt>
+                <dd>{elapsed(task()!.started_at, task()!.completed_at ?? undefined)}</dd>
+                <dt>Steps</dt>
+                <dd>{steps().length}</dd>
+              </dl>
+            </Panel>
+          </div>
+        </div>
+      </div>
+    </Show>
+  );
+}
