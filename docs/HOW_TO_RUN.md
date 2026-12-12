@@ -1,55 +1,73 @@
-# How to Run the DRW Prototype
+# How to run DRW
 
-## 1. Install dependencies
-
-```bash
-cd drw-prototype
-pip install -r requirements.txt
-```
-
-(If you prefer a virtual environment: `python -m venv .venv && source .venv/bin/activate`)
-
-## 2. Run the dashboard
+## 1. Install
 
 ```bash
-streamlit run app.py
+make setup
 ```
 
-Open the URL shown (usually http://localhost:8501).
+That creates `backend/.venv`, installs Python dependencies and runs `npm install`
+for the console. You need Python 3.12+, `uv` and Node 20+.
 
-## 3. Recommended first walkthrough
-
-1. Go to **Hire DRW**
-   - Name: `Alex Claims`
-   - Role: `Claims Research Analyst`
-   - Department: `Claims`
-   - Keep default permissions or add more
-   - Click **Hire DRW**
-
-2. Go to **Dashboard** — you should see the new DRW with Employee ID (e.g. DRW-1001) and its computer.
-
-3. Go to **Assign Task**
-   - Select the DRW
-   - Title: `Research recent regulatory changes for property claims`
-   - Description: `Summarize the key points and prepare an email summary to the team.`
-   - Click **Run Task**
-
-4. Observe the agent steps. Because the description mentions email, the agent will raise an **Access Request** for `email_send`.
-
-5. Go to **Access Requests** → Approve the request.
-
-6. Re-run a similar task — now the DRW has the extra permission.
-
-7. Check **Activity Log** for the full audit trail.
-
-## Using real Grok
-
-Set your API key:
+## 2. Run everything on one port
 
 ```bash
-export XAI_API_KEY=your_key_here
+make run
 ```
 
-Then check the box “Use real Grok API” when assigning a task.
+This builds the Solid console into `frontend/dist` and starts FastAPI, which serves
+the API under `/api` and the console at <http://localhost:8000>. API docs are at
+<http://localhost:8000/docs>.
 
-Note: The current agent loop is still simplified. A production version needs proper tool calling, conversation history, and computer-use integration.
+## 3. Development mode
+
+```bash
+make backend    # terminal 1 — uvicorn --reload on :8000
+make frontend   # terminal 2 — Vite on :5173 with /api proxied
+```
+
+The Vite dev server also serves the console at <http://localhost:5173>.
+
+## 4. Demo walkthrough
+
+1. **Approve Alex's email access.** The command center lists pending requests.
+   Approving `email_send` resumes Alex's paused regulatory digest automatically.
+   Open the task to watch the timeline finish.
+2. **Hire a worker.** Name, role, department, then choose a preset (Researcher,
+   Operator, Engineer) and toggle individual capabilities. Hiring provisions a
+   simulated computer; the sheet tracks it until it reports online.
+3. **Assign work.** Pick a template like *Regulatory brief* or write your own.
+   The capability check tells you if the task will trigger an access request.
+4. **Approve or decline.** Approving resumes the run from the paused step. Declining
+   fails the task with the reviewer and reason recorded.
+5. **Inspect the profile.** Recent tasks, the computer terminal, memory, permissions
+   and activity all live on the worker page.
+6. **Audit.** Filter the Activity page by event type or worker.
+
+## 5. Reset or seed
+
+The database is seeded on first boot. To restore the demo:
+
+```bash
+curl -X POST http://localhost:8000/api/demo/reset
+```
+
+or use **Reset demo** on the Activity page.
+
+## 6. Real Grok output (optional)
+
+```bash
+export XAI_API_KEY=your_key
+export DRW_GROK=1
+```
+
+When enabled, the deliverable is written by Grok through the OpenAI-compatible
+endpoint. Otherwise a deterministic local template is used.
+
+## 7. Tests
+
+```bash
+make test
+```
+
+The suite uses a temporary SQLite database and exercises the full permission loop.
