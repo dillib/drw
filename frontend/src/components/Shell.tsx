@@ -13,6 +13,7 @@ import {
 import {
   createEffect,
   createResource,
+  ErrorBoundary,
   For,
   onCleanup,
   onMount,
@@ -247,7 +248,28 @@ export function Shell(props: { children?: JSX.Element }) {
           </div>
         </header>
 
-        <main class="page">{props.children}</main>
+        <main class="page">
+          <ErrorBoundary
+            fallback={(error, reset) => (
+              <div class="panel">
+                <div class="empty" style={{ padding: "64px 20px" }}>
+                  <span class="empty-icon">!</span>
+                  <span class="font-medium text-[var(--text-dim)]">
+                    Something went wrong in this view.
+                  </span>
+                  <span class="mono muted" style={{ "font-size": "10.5px" }}>
+                    {String(error?.message ?? error)}
+                  </span>
+                  <button type="button" class="btn btn-sm" onClick={() => reset()}>
+                    Try again
+                  </button>
+                </div>
+              </div>
+            )}
+          >
+            {props.children}
+          </ErrorBoundary>
+        </main>
       </div>
 
       <CommandPalette />

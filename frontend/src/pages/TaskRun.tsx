@@ -34,6 +34,7 @@ interface LiveState {
   status: string;
   steps: Step[];
   result: string | null;
+  access_request?: AccessRequest | null;
 }
 
 export function TaskRunPage() {
@@ -44,6 +45,7 @@ export function TaskRunPage() {
   );
 
   const [live, setLive] = createSignal<LiveState | null>(null);
+  const [lastTask, setLastTask] = createSignal<Task | null>(null);
   const [copied, setCopied] = createSignal(false);
   let source: EventSource | undefined;
   let retryTimer: number | undefined;
@@ -57,15 +59,8 @@ export function TaskRunPage() {
     stream.addEventListener("update", (event) => {
       try {
         const payload = JSON.parse((event as MessageEvent).data) as LiveState;
-        const previous = live()?.status;
         retries = 0;
         setLive(payload);
-        if (
-          payload.status === "awaiting_access" &&
-          previous !== "awaiting_access"
-        ) {
-          window.setTimeout(() => refetch(), 350);
-        }
         if (["completed", "failed"].includes(payload.status)) {
           stream.close();
           window.setTimeout(() => {
@@ -79,18 +74,16 @@ export function TaskRunPage() {
     });
     stream.onerror = () => {
       stream.close();
-      if (retries >= 20) return;
+      const delay = Math.min(1500 * 1.6 ** retries, 15000);
       retries += 1;
       if (retryTimer) window.clearTimeout(retryTimer);
-      retryTimer = window.setTimeout(() => {
-        refetch();
-        connect(taskId);
-      }, 1500);
+      retryTimer = window.setTimeout(() => connect(taskId), delay);
     };
   };
 
   createEffect(() => {
-    const current = task();
+    const current = task.state === "ready" ? task() : undefined;
+    if (current) setLastTask(current);
     const key = `${current?.id ?? ""}:${current?.status ?? ""}`;
     if (!current || key === connectedKey) return;
     connectedKey = key;
@@ -109,9 +102,9 @@ export function TaskRunPage() {
     if (retryTimer) window.clearTimeout(retryTimer);
   });
 
-  const status = () => live()?.status ?? task()?.status ?? "queued";
-  const steps = () => live()?.steps ?? task()?.steps ?? [];
-  const result = () => live()?.result ?? task()?.result ?? null;
+  const status = () => live()?.status ?? lastTask()?.status ?? "queued";
+  const steps = () => live()?.steps ?? lastTask()?.steps ?? [];
+  const result = () => live()?.result ?? lastTask()?.result ?? null;
   const running = () => ["queued", "running"].includes(status());
 
   const copyResult = async () => {
@@ -127,13 +120,15 @@ export function TaskRunPage() {
   };
 
   const pendingRequest = () => {
-    const request = task()?.access_request as AccessRequest | null | undefined;
+    const request =
+      live()?.access_request ??
+      (lastTask()?.access_request as AccessRequest | null | undefined);
     return request && request.status === "pending" ? request : null;
   };
 
   return (
     <Show
-      when={task()}
+      when={lastTask()}
       fallback={
         <div class="panel">
           <div class="empty" style={{ padding: "70px 20px" }}>
@@ -147,8 +142,16 @@ export function TaskRunPage() {
               }
             >
               <span class="empty-icon"><ListChecks size={17} /></span>
-              <span>This run could not be found.</span>
-              <A href="/tasks" class="btn btn-sm">Back to tasks</A>
+              <span>This run could not be loaded.</span>
+              <span class="muted" style={{ "font-size": "11px" }}>
+                {task.error instanceof Error ? task.error.message : "Connection lost."}
+              </span>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button type="button" class="btn btn-sm" onClick={() => refetch()}>
+                  Retry
+                </button>
+                <A href="/tasks" class="btn btn-sm">Back to tasks</A>
+              </div>
             </Show>
           </div>
         </div>
@@ -161,7 +164,7 @@ export function TaskRunPage() {
           </A>
           <ChevronRight size={12} style={{ color: "var(--muted)" }} />
           <span class="mono muted" style={{ "font-size": "11px" }}>
-            {task()!.id}
+            {lastTask()!.id}
           </span>
         </div>
 
@@ -176,21 +179,21 @@ export function TaskRunPage() {
                   </span>
                 </Show>
                 <span class="muted" style={{ "font-size": "11px" }}>
-                  created {relativeTime(task()!.created_at)}
+                  created {relativeTime(lastTask()!.created_at)}
                 </span>
               </div>
               <h1 style={{ "font-size": "23px", "letter-spacing": "-0.03em", "margin-top": "9px" }}>
-                {task()!.title}
+                {lastTask()!.title}
               </h1>
               <p class="dim" style={{ "font-size": "12.5px", "margin-top": "6px", "max-width": "760px" }}>
-                {task()!.description}
+                {lastTask()!.description}
               </p>
             </div>
             <div style={{ display: "flex", gap: "8px", "flex-wrap": "wrap" }}>
-              <Show when={task()!.worker}>
-                <A href={`/workforce/${task()!.worker!.id}`} class="btn">
-                  <Avatar name={task()!.worker!.name} size="sm" />
-                  <span>{task()!.worker!.name}</span>
+              <Show when={lastTask()!.worker}>
+                <A href={`/workforce/${lastTask()!.worker!.id}`} class="btn">
+                  <Avatar name={lastTask()!.worker!.name} size="sm" />
+                  <span>{lastTask()!.worker!.name}</span>
                   <ChevronRight size={12} />
                 </A>
               </Show>
@@ -199,10 +202,10 @@ export function TaskRunPage() {
                 class="btn"
                 onClick={() => {
                   setTaskDraft({
-                    title: task()!.title,
-                    description: task()!.description,
+                    title: lastTask()!.title,
+                    description: lastTask()!.description,
                   });
-                  setTaskOpen(task()!.worker?.id ?? "");
+                  setTaskOpen(lastTask()!.worker?.id ?? "");
                 }}
               >
                 <Sparkles size={13} /> Re-run
@@ -296,19 +299,19 @@ export function TaskRunPage() {
             <Panel title="Run details" icon={<Clock size={14} />}>
               <dl class="kv">
                 <dt>Worker</dt>
-                <dd>{task()!.worker?.name ?? "—"}</dd>
+                <dd>{lastTask()!.worker?.name ?? "—"}</dd>
                 <dt>Employee</dt>
-                <dd class="mono">{task()!.worker?.employee_id ?? "—"}</dd>
+                <dd class="mono">{lastTask()!.worker?.employee_id ?? "—"}</dd>
                 <dt>Status</dt>
                 <dd>{status().replace(/_/g, " ")}</dd>
                 <dt>Started</dt>
-                <dd>{task()!.started_at ? clockTime(task()!.started_at) : "—"}</dd>
-                <Show when={task()!.completed_at}>
+                <dd>{lastTask()!.started_at ? clockTime(lastTask()!.started_at) : "—"}</dd>
+                <Show when={lastTask()!.completed_at}>
                   <dt>Finished</dt>
-                  <dd>{dateTime(task()!.completed_at)}</dd>
+                  <dd>{dateTime(lastTask()!.completed_at)}</dd>
                 </Show>
                 <dt>Elapsed</dt>
-                <dd>{elapsed(task()!.started_at, task()!.completed_at ?? undefined)}</dd>
+                <dd>{elapsed(lastTask()!.started_at, lastTask()!.completed_at ?? undefined)}</dd>
                 <dt>Steps</dt>
                 <dd>{steps().length}</dd>
               </dl>

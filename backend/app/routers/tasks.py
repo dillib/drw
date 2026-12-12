@@ -102,11 +102,18 @@ def task_events(task_id: str, session: Session = Depends(get_session)):
                 task = live.get(Task, task_id)
                 if task is None:
                     break
+                drw = live.get(DRW, task.drw_id)
+                request = live.exec(
+                    select(AccessRequest)
+                    .where(AccessRequest.task_id == task.id)
+                    .order_by(AccessRequest.created_at.desc())
+                ).first()
                 payload = {
                     "status": task.status,
                     "steps": task.steps or [],
                     "result": task.result,
                     "completed_at": iso(task.completed_at),
+                    "access_request": request_out(request, drw) if request else None,
                 }
             encoded = json.dumps(payload, default=str)
             if encoded != previous:
