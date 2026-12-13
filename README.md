@@ -194,6 +194,13 @@ drw/
 └── Makefile
 ```
 
+## Product direction
+
+The console here is the working prototype. The production AI Employee platform is
+specified in [the Phase 0 architecture review](docs/architecture/phase-0-review.md),
+with a validated PostgreSQL schema in
+[docs/architecture/schema.sql](docs/architecture/schema.sql).
+
 ## Notes
 
 - Computers are simulated; `services/identity.py` is where a real VM/WorkSpaces
