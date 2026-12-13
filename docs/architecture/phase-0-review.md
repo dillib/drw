@@ -22,9 +22,10 @@ and the decisions that need a founder decision.
 | Repo | Public GitHub repo with demo data and a landing page | Production code must not ship from a public prototype repo |
 
 **Disposition:** keep `dillib/drw` as the design reference and interactive demo. The
-production platform should live in a **new private monorepo** (decision D2). Reusing the
-Solid console would save time short term but conflicts with the required React/shadcn
-component ecosystem and would have to be re-authored for organizations, roles and auth.
+production platform should live in a **new private monorepo** (decision D2). The console is
+re-hosted on **SolidStart** so it gains SSR, file routing and server functions; its
+components, tokens and interaction patterns move into `apps/web` rather than being
+rewritten in another framework.
 
 ---
 
@@ -71,7 +72,7 @@ in the MVP.
 
 ```mermaid
 flowchart TB
-    Web["SolidJS web app<br/>Vite build + session cookie"] -->|REST /api/v1| API["FastAPI API<br/>authn, RBAC, tenancy"]
+    Web["SolidStart web (SSR)<br/>Kobalte · TanStack Query"] -->|REST /api/v1| API["FastAPI API<br/>authn, RBAC, tenancy"]
     API --> PG[("PostgreSQL 16<br/>+ pgvector")]
     API --> Blob[("Azure Blob<br/>deliverables, attachments")]
     API --> Vault["Azure Key Vault<br/>secrets, OAuth tokens"]
@@ -92,13 +93,16 @@ flowchart TB
 
 **Components**
 
-1. **Web** — SolidJS + Solid Router + Vite + TypeScript + Tailwind. Static build served
-   by the API or a CDN; the existing design system carries forward. Authentication is a
-   backend-for-frontend pattern: FastAPI completes the OIDC flow and sets an HttpOnly
-   session cookie, so no Node server is required.
-2. **API** — FastAPI, Pydantic v2, REST `/api/v1`, OpenAPI. Owns the OIDC callback and
-   session cookies, RBAC, tenant scoping, CRUD, uploads, approval decisions and read models.
-   It also serves the built console in single-deployment environments.
+1. **Web** — **SolidStart** (Solid Router + SSR on Nitro) with TypeScript, Tailwind,
+   **Kobalte UI** primitives and **TanStack Query**. SSR renders the authenticated shell
+   and first paint; SolidStart server functions act as a thin BFF that forwards the
+   HttpOnly session cookie to FastAPI and never exposes tokens to the browser. TanStack
+   Query owns server-state caching, mutations and invalidation; the existing design tokens
+   carry forward.
+2. **API** — FastAPI, Pydantic v2, REST `/api/v1`, OpenAPI. Owns the OIDC callback,
+   session issuance, RBAC, tenant scoping, CRUD, uploads, approval decisions and read
+   models. The web server calls it with the session cookie; service-to-service calls use
+   workload identity, never user tokens.
 3. **Workflow worker** — Temporal worker hosting employee workflows and activities.
    Every assignment is a workflow; every tool call is an activity with retries and
    idempotency keys.
@@ -124,8 +128,12 @@ authorizes and executes. Every action and decision is audited.
 
 - Two deployables share one domain package, so transaction boundaries and invariants stay
   simple while workers scale independently for long-running work.
-- The console is a static SPA over a versioned API: the same build can be served by
-  FastAPI, Azure Static Web Apps or a CDN without server-side rendering.
+- SSR at the edge of the app gives fast first paint and a session gate without shipping
+  tokens to the browser; the same Solid component library serves both SSR and client
+  navigation.
+- **Realtime:** assignment progress is one-way, so SSE is the default (auto-reconnect,
+  proxy-friendly) and each frame is written into the TanStack Query cache. WebSockets are
+  reserved for later bidirectional features such as presence or collaborative review.
 - Temporal removes in-memory workflow state: approvals can wait days, workers can restart,
   retries are policy, and history is inspectable.
 - The policy gateway is the single chokepoint for security review and evaluation.
@@ -138,7 +146,7 @@ authorizes and executes. Every action and decision is audited.
 
 | Concern | Brief | Recommendation |
 | --- | --- | --- |
-| Frontend | Next.js + shadcn | **Keep SolidJS + Vite** (D1, decided). The existing console, tokens and components carry forward; shadcn is React-only and is replaced by our own system. |
+| Frontend | SolidStart + Kobalte + TanStack Query | **Accept** (D1, decided). Keeps the Solid design system, adds SSR/BFF and accessible primitives. Trade-off: a Nitro/Node runtime and a smaller ecosystem than React. |
 | Backend | FastAPI + Pydantic | Accept. Python also hosts Temporal workers and agent tooling. |
 | Workflow | Temporal Cloud | **Accept, but only from Phase 3.** Model CRUD and approvals must not wait on provisioning. Managed Cloud, one namespace per environment. |
 | DB | PostgreSQL + pgvector | Accept. RLS as defense in depth, application-level scoping as primary. |
@@ -160,7 +168,7 @@ presented as connected. Azure is not required to develop or test Phase 1–2.
 ```
 ai-employee-platform/
 ├── apps/
-│   ├── web/                     # SolidJS + Vite console (static build)
+│   ├── web/                     # SolidStart: routes/, server fns, queries/, components/
 │   ├── api/                     # FastAPI app entrypoint
 │   └── worker/                  # Temporal worker entrypoint
 ├── packages/
@@ -335,9 +343,10 @@ unit), ADRs.
 1.2 Alembic baseline: organizations, users, memberships, employees + RLS policies.
 1.3 Auth (managed IdP), session handling, org onboarding, invites.
 1.4 Tenant isolation test suite (two orgs, every repository).
-1.5 Solid shell: organisation switcher, navigation, auth guards, empty/loading/error
-states; reuse the prototype's tokens and components, add generated API types and Vitest +
-Playwright. OIDC completes in FastAPI with HttpOnly session cookies.
+1.5 SolidStart shell: file routes, SSR auth gate, organisation switcher, Kobalte-based
+primitives and the prototype's tokens; TanStack Query with SSR hydration and generated API
+types; Vitest + Playwright. OIDC completes in FastAPI, session cookie forwarded by the web
+server functions.
 1.6 Employee registry API + directory UI.
 
 **Exit:** a user can sign up, create an org, invite a colleague, and see an isolated
@@ -401,6 +410,7 @@ dashboards, pilot demo data, evaluation report.
 | Azure quotas/region availability | Deployment friction | Validate subscription quotas in Phase 1; containers keep portability |
 | Repo is currently public | Leaks roadmap/secrets risk | Move production code to a private repo; demo repo stays separate |
 | Model provider outage/rate limits | Failed assignments | Provider abstraction, retries with backoff, degraded mode with clear status |
+| SolidStart SSR/hydration drift and Nitro operations | Broken first paint, extra runtime to run | Thin server functions, Playwright SSR tests, health checks, single Node container per env |
 
 ---
 
@@ -418,8 +428,8 @@ dashboards, pilot demo data, evaluation report.
 | Sentry | Phase 3 | Error tracking with redaction |
 | GitHub org + private repo | Phase 1 | Production repo separate from the public demo |
 
-**Indicative pilot run-rate (estimates, not quotes):** Azure Container Apps + Postgres +
-Blob + Key Vault + logs ≈ $250–500/mo at low traffic; Temporal Cloud ≈ $100–250/mo;
+**Indicative pilot run-rate (estimates, not quotes):** Azure Container Apps (web + api +
+worker) + Postgres + Blob + Key Vault + logs ≈ $280–560/mo at low traffic; Temporal Cloud ≈ $100–250/mo;
 IdP ≈ $50–150/mo; monitoring/email ≈ $50–100/mo; model usage variable, budget $0.50–3.00
 per assignment until measured. Total ≈ **$500–1,000/mo** before model usage at pilot scale.
 Local development costs $0 beyond model calls.
@@ -430,7 +440,7 @@ Local development costs $0 beyond model calls.
 
 | # | Decision | Recommendation | Why it matters |
 | --- | --- | --- | --- |
-| D1 | Frontend: re-platform to Next.js or keep Solid | **Keep SolidJS + Vite** (decided) | The console already works and saves a 2–3 week rewrite; no SSR requirement for an authenticated SPA. Trade-off: smaller hiring pool and no shadcn — we own the component system |
+| D1 | Frontend | **SolidStart + Kobalte + TanStack Query** (decided) | Keeps Solid and the design system while adding SSR/BFF and accessible primitives. Trade-off: Nitro/Node runtime to operate and a smaller ecosystem than React |
 | D2 | Repository: evolve `dillib/drw` or create a private monorepo | **New private `ai-employee-platform` monorepo** | Public demo repo must not hold production code, secrets, roadmap or customer data |
 | D3 | Durable execution: Temporal Cloud now or Postgres state machine first | **Temporal Cloud from Phase 3**, interface-abstracted | Approval waits and restart recovery are core; a homegrown engine becomes a liability |
 | D4 | Cloud: Azure committed? | **Azure if committed; otherwise container-portable target** | Determines Key Vault, Blob, Monitor, Entra choices and IaC |
@@ -453,9 +463,9 @@ are needed to start Phase 1 scaffolding, but they gate the phase exits.
 2. **Google integrations are a schedule risk, not an engineering one.** Restricted Gmail
    scopes involve verification and a CASA assessment. Lead with Slack, ship Gmail as
    drafts in a test tenant, and start the Google process immediately.
-3. **Keeping Solid is a deliberate bet.** It saves the rewrite and preserves the design
-   system, but we own accessibility and component maintenance. Mitigate with Playwright
-   coverage, generated API types and a documented component library.
+3. **SolidStart is a deliberate bet.** It preserves the Solid design system and adds SSR,
+   but it means running Nitro in production and owning SSR hydration edge cases. Mitigate
+   with thin server functions, Playwright SSR tests and generated API types.
 4. **The 8-screen navigation is more surface than the MVP needs.** Settings and Performance
    ship as thin read-only views; the trust loop (assignments → approvals → audit) is the
    product.
@@ -467,6 +477,6 @@ are needed to start Phase 1 scaffolding, but they gate the phase exits.
 
 ## Approval gate
 
-Phase 1 will not begin until D2–D8 are settled (D1 is decided: keep Solid). On approval I will open the new private
+Phase 1 will not begin until D2–D8 are settled (D1 is decided: SolidStart + Kobalte + TanStack Query). On approval I will open the new private
 monorepo, scaffold the three deployables, stand up Postgres + Temporal dev locally, and
 land Phase 1 in reviewable PRs with the tenant-isolation test suite as the first gate.
