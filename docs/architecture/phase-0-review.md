@@ -71,7 +71,7 @@ in the MVP.
 
 ```mermaid
 flowchart TB
-    Web["Next.js web app<br/>SSR auth, shadcn/ui"] -->|REST /api/v1| API["FastAPI API<br/>authn, RBAC, tenancy"]
+    Web["SolidJS web app<br/>Vite build + session cookie"] -->|REST /api/v1| API["FastAPI API<br/>authn, RBAC, tenancy"]
     API --> PG[("PostgreSQL 16<br/>+ pgvector")]
     API --> Blob[("Azure Blob<br/>deliverables, attachments")]
     API --> Vault["Azure Key Vault<br/>secrets, OAuth tokens"]
@@ -92,10 +92,13 @@ flowchart TB
 
 **Components**
 
-1. **Web** — Next.js (App Router) + TypeScript + Tailwind + shadcn/ui. Server components
-   for authenticated shells; client components for interactive views.
-2. **API** — FastAPI, Pydantic v2, REST `/api/v1`, OpenAPI. Owns authn/session validation,
-   RBAC, tenant scoping, CRUD, uploads, approval decisions and read models.
+1. **Web** — SolidJS + Solid Router + Vite + TypeScript + Tailwind. Static build served
+   by the API or a CDN; the existing design system carries forward. Authentication is a
+   backend-for-frontend pattern: FastAPI completes the OIDC flow and sets an HttpOnly
+   session cookie, so no Node server is required.
+2. **API** — FastAPI, Pydantic v2, REST `/api/v1`, OpenAPI. Owns the OIDC callback and
+   session cookies, RBAC, tenant scoping, CRUD, uploads, approval decisions and read models.
+   It also serves the built console in single-deployment environments.
 3. **Workflow worker** — Temporal worker hosting employee workflows and activities.
    Every assignment is a workflow; every tool call is an activity with retries and
    idempotency keys.
@@ -121,6 +124,8 @@ authorizes and executes. Every action and decision is audited.
 
 - Two deployables share one domain package, so transaction boundaries and invariants stay
   simple while workers scale independently for long-running work.
+- The console is a static SPA over a versioned API: the same build can be served by
+  FastAPI, Azure Static Web Apps or a CDN without server-side rendering.
 - Temporal removes in-memory workflow state: approvals can wait days, workers can restart,
   retries are policy, and history is inspectable.
 - The policy gateway is the single chokepoint for security review and evaluation.
@@ -133,7 +138,7 @@ authorizes and executes. Every action and decision is audited.
 
 | Concern | Brief | Recommendation |
 | --- | --- | --- |
-| Frontend | Next.js + shadcn | **Accept.** New app, not a port of the Solid console. |
+| Frontend | Next.js + shadcn | **Keep SolidJS + Vite** (D1, decided). The existing console, tokens and components carry forward; shadcn is React-only and is replaced by our own system. |
 | Backend | FastAPI + Pydantic | Accept. Python also hosts Temporal workers and agent tooling. |
 | Workflow | Temporal Cloud | **Accept, but only from Phase 3.** Model CRUD and approvals must not wait on provisioning. Managed Cloud, one namespace per environment. |
 | DB | PostgreSQL + pgvector | Accept. RLS as defense in depth, application-level scoping as primary. |
@@ -155,7 +160,7 @@ presented as connected. Azure is not required to develop or test Phase 1–2.
 ```
 ai-employee-platform/
 ├── apps/
-│   ├── web/                     # Next.js app (App Router)
+│   ├── web/                     # SolidJS + Vite console (static build)
 │   ├── api/                     # FastAPI app entrypoint
 │   └── worker/                  # Temporal worker entrypoint
 ├── packages/
@@ -330,8 +335,9 @@ unit), ADRs.
 1.2 Alembic baseline: organizations, users, memberships, employees + RLS policies.
 1.3 Auth (managed IdP), session handling, org onboarding, invites.
 1.4 Tenant isolation test suite (two orgs, every repository).
-1.5 Next.js shell: navigation, auth guards, empty states; design tokens adapted from the
-prototype.
+1.5 Solid shell: organisation switcher, navigation, auth guards, empty/loading/error
+states; reuse the prototype's tokens and components, add generated API types and Vitest +
+Playwright. OIDC completes in FastAPI with HttpOnly session cookies.
 1.6 Employee registry API + directory UI.
 
 **Exit:** a user can sign up, create an org, invite a colleague, and see an isolated
@@ -424,7 +430,7 @@ Local development costs $0 beyond model calls.
 
 | # | Decision | Recommendation | Why it matters |
 | --- | --- | --- | --- |
-| D1 | Frontend: re-platform to Next.js or keep Solid | **Next.js new app**, keep the Solid console as demo/reference | Required React/shadcn ecosystem, auth patterns and hiring pool; the UI must be rebuilt for orgs/roles anyway |
+| D1 | Frontend: re-platform to Next.js or keep Solid | **Keep SolidJS + Vite** (decided) | The console already works and saves a 2–3 week rewrite; no SSR requirement for an authenticated SPA. Trade-off: smaller hiring pool and no shadcn — we own the component system |
 | D2 | Repository: evolve `dillib/drw` or create a private monorepo | **New private `ai-employee-platform` monorepo** | Public demo repo must not hold production code, secrets, roadmap or customer data |
 | D3 | Durable execution: Temporal Cloud now or Postgres state machine first | **Temporal Cloud from Phase 3**, interface-abstracted | Approval waits and restart recovery are core; a homegrown engine becomes a liability |
 | D4 | Cloud: Azure committed? | **Azure if committed; otherwise container-portable target** | Determines Key Vault, Blob, Monitor, Entra choices and IaC |
@@ -447,8 +453,9 @@ are needed to start Phase 1 scaffolding, but they gate the phase exits.
 2. **Google integrations are a schedule risk, not an engineering one.** Restricted Gmail
    scopes involve verification and a CASA assessment. Lead with Slack, ship Gmail as
    drafts in a test tenant, and start the Google process immediately.
-3. **Next.js is a rewrite, not a migration.** Budget for it explicitly; do not attempt to
-   port Solid components one by one into React.
+3. **Keeping Solid is a deliberate bet.** It saves the rewrite and preserves the design
+   system, but we own accessibility and component maintenance. Mitigate with Playwright
+   coverage, generated API types and a documented component library.
 4. **The 8-screen navigation is more surface than the MVP needs.** Settings and Performance
    ship as thin read-only views; the trust loop (assignments → approvals → audit) is the
    product.
@@ -460,6 +467,6 @@ are needed to start Phase 1 scaffolding, but they gate the phase exits.
 
 ## Approval gate
 
-Phase 1 will not begin until D1–D8 are settled. On approval I will open the new private
+Phase 1 will not begin until D2–D8 are settled (D1 is decided: keep Solid). On approval I will open the new private
 monorepo, scaffold the three deployables, stand up Postgres + Temporal dev locally, and
 land Phase 1 in reviewable PRs with the tenant-isolation test suite as the first gate.
