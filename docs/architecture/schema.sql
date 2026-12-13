@@ -364,13 +364,16 @@ CREATE POLICY org_membership_read ON organizations FOR SELECT
     )
   );
 
--- Memberships: tenant-isolated for writes, self-scoped for reading your own
--- memberships before an org is selected. WITH CHECK still pins writes to the
--- current org, so a session cannot grant itself a role in another tenant.
+-- Memberships: reads are self-scoped (org switcher works before an org is
+-- selected); every write, update and delete is pinned to the active org.
+-- Two policies, not one FOR ALL: a shared USING clause would let a session
+-- delete or move its own membership row in another tenant.
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
-CREATE POLICY memberships_scope ON memberships
-  USING (org_id = app_org() OR user_id = app_user())
+CREATE POLICY memberships_read ON memberships FOR SELECT
+  USING (org_id = app_org() OR user_id = app_user());
+CREATE POLICY memberships_write ON memberships
+  USING (org_id = app_org())
   WITH CHECK (org_id = app_org());
 
 CREATE INDEX memberships_user_idx ON memberships (user_id);

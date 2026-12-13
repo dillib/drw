@@ -216,9 +216,10 @@ cross-tenant references. Full DDL proposal: [`schema.sql`](./schema.sql).
 **Tenancy**
 
 - Application layer always scopes by `org_id` from the session, never from the request body.
-- `memberships` is tenant-isolated for writes, with one constrained read path: a user may
-  see their own memberships (and the names of those orgs) before choosing an org. Writes
-  are still pinned to the current org by `WITH CHECK`, so no cross-tenant role grants.
+- `memberships` uses split policies: reads are self-scoped so a user can see their own
+  memberships (and those org names) before choosing an org, while inserts, updates and
+  deletes are pinned to the active org. Sharing one `FOR ALL` policy would let a session
+  delete or move its own membership row in another tenant.
 - RLS enabled on every tenant table using `current_setting('app.org_id')`; the API sets it
   per transaction with `SET LOCAL`. Pooled connections must use `SET LOCAL`, never `SET`.
 - Migrations run as a separate role with `BYPASSRLS`; the app role has no bypass.
