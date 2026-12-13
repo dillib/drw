@@ -323,6 +323,13 @@ LANGUAGE sql STABLE AS $$
   SELECT NULLIF(current_setting('app.org_id', true), '')::uuid
 $$;
 
+-- The signed-in human, used only for constrained self-scoped reads
+-- (membership and org switcher). Never used to authorize employee actions.
+CREATE OR REPLACE FUNCTION app_user() RETURNS uuid
+LANGUAGE sql STABLE AS $$
+  SELECT NULLIF(current_setting('app.user_id', true), '')::uuid
+$$;
+
 DO $$
 DECLARE
   tbl text;
@@ -348,10 +355,31 @@ ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_self ON organizations
   USING (id = app_org()) WITH CHECK (id = app_org());
+-- A user may read the orgs they belong to (org switcher, onboarding).
+CREATE POLICY org_membership_read ON organizations FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM memberships m
+      WHERE m.org_id = organizations.id AND m.user_id = app_user()
+    )
+  );
+
+-- Memberships: tenant-isolated for writes, self-scoped for reading your own
+-- memberships before an org is selected. WITH CHECK still pins writes to the
+-- current org, so a session cannot grant itself a role in another tenant.
+ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
+CREATE POLICY memberships_scope ON memberships
+  USING (org_id = app_org() OR user_id = app_user())
+  WITH CHECK (org_id = app_org());
+
+CREATE INDEX memberships_user_idx ON memberships (user_id);
 
 -- The application connects as app_runtime:
+--   GRANT USAGE ON SCHEMA public TO app_runtime;
 --   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_runtime;
 --   REVOKE UPDATE, DELETE ON audit_events FROM app_runtime;
---   GRANT USAGE ON SCHEMA public TO app_runtime;
+--   GRANT USAGE, SELECT ON SEQUENCE audit_events_id_seq, usage_records_id_seq TO app_runtime;
 -- and sets the tenant per transaction:
 --   SET LOCAL app.org_id = '<org uuid>';
+--   SET LOCAL app.user_id = '<user uuid>';   -- only for self-scoped reads

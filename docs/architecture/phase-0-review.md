@@ -216,6 +216,9 @@ cross-tenant references. Full DDL proposal: [`schema.sql`](./schema.sql).
 **Tenancy**
 
 - Application layer always scopes by `org_id` from the session, never from the request body.
+- `memberships` is tenant-isolated for writes, with one constrained read path: a user may
+  see their own memberships (and the names of those orgs) before choosing an org. Writes
+  are still pinned to the current org by `WITH CHECK`, so no cross-tenant role grants.
 - RLS enabled on every tenant table using `current_setting('app.org_id')`; the API sets it
   per transaction with `SET LOCAL`. Pooled connections must use `SET LOCAL`, never `SET`.
 - Migrations run as a separate role with `BYPASSRLS`; the app role has no bypass.
@@ -233,7 +236,7 @@ cross-tenant references. Full DDL proposal: [`schema.sql`](./schema.sql).
 **Validated, not just proposed:** the schema in `schema.sql` was applied to a clean
 PostgreSQL 16 + pgvector instance (19 tables, all extensions and policies). RLS was
 exercised with a non-superuser role: org A saw only its employee, org B saw only its own,
-and a cross-tenant insert was rejected by the policy.
+a cross-tenant insert was rejected, and a user could read only their own memberships.
 
 **Audit**
 
