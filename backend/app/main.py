@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import FRONTEND_DIST, SEED_DEMO
+from .config import FRONTEND_DIST, LANDING_PATH, SEED_DEMO
 from .db import init_db, session_scope
 from .routers import access, activity, drws, meta, overview, tasks
 from .seed import seed
@@ -46,6 +46,17 @@ for module in (meta, overview, drws, tasks, access, activity):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "version": APP_VERSION}
+
+
+@app.get("/site", include_in_schema=False)
+@app.get("/site/", include_in_schema=False)
+@app.get("/landing", include_in_schema=False)
+def landing():
+    if LANDING_PATH.exists():
+        return FileResponse(
+            LANDING_PATH, headers={"Cache-Control": "no-store, max-age=0"}
+        )
+    return FileResponse(FRONTEND_DIST / "index.html")
 
 
 if (FRONTEND_DIST / "index.html").exists():

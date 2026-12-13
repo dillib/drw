@@ -9,4 +9,7 @@ DB_URL = os.getenv("DRW_DB_URL", f"sqlite:///{DB_PATH}")
 FRONTEND_DIST = Path(
     os.getenv("DRW_FRONTEND_DIST", BASE_DIR.parent / "frontend" / "dist")
 )
+LANDING_PATH = Path(
+    os.getenv("DRW_LANDING", BASE_DIR.parent / "landing" / "index.html")
+)
 SEED_DEMO = os.getenv("DRW_SEED_DEMO", "1") == "1"

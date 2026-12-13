@@ -62,7 +62,9 @@ make setup   # backend venv + dependencies, frontend node_modules
 make run     # builds the console and serves everything on :8000
 ```
 
-Open <http://localhost:8000>. Interactive API docs live at `/docs`.
+Open <http://localhost:8000> for the console. The marketing site is served at
+`/site` from [`landing/index.html`](landing/index.html), and interactive API docs
+live at `/docs`.
 
 For development with hot reload, run two terminals:
 
@@ -187,6 +189,7 @@ drw/
 │       ├── pages/           # Command center, workforce, tasks, requests, activity
 │       ├── components/      # Shell, drawers, cards, timelines, palette
 │       └── lib/             # API client, types, formatting, store
+├── landing/index.html      # Standalone value-proposition site (served at /site)
 ├── docs/screenshots/
 └── Makefile
 ```
